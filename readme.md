@@ -1,42 +1,31 @@
-## thoughts
+# Thoughts
 
-Thoughts is a desktop SQL client for PostgreSQL, MySQL and SQLite. Rust powers the backend, Tauri hosts the desktop window, and React provides the interface. The old api-js and build-js projects are deprecated and excluded from releases.
+Thoughts is a desktop SQL client for PostgreSQL, MySQL, and SQLite.
 
-Download the installer for your platform from [GitHub Releases](https://github.com/mikemasam/thoughts/releases/latest).
+## Download and run
 
-## Roadmap
+Open [Releases](https://github.com/mikemasam/thoughts/releases) and find the latest release. Under **Assets**, download the file for your platform.
 
-- Sidebar
-  - List Db connections
-  - list indexes
-  - list constraints
-  - list columns
-- Dowload Large Files
-  - npm i streamsaver
+### Windows (64-bit)
 
-- login
-  - authenticate user with password as usual
-  - get account
-  - decrypt user aes key for membership access
-- create-account
-  - create account
-  - store user password as hash as usual
-  - generate aes key by password for membership access
-- read-config
-  - get user key
-  - decrypt team membership key using user aes
-  - use team membership eas key to decrypt team aes key 
-  - use team aes key to decrypt team wide configurations 
+Download the file ending in `_windows_x64_setup.exe`. Run the installer and approve the administrator prompt. Open **Thoughts** from the Start menu or desktop.
 
+### macOS
 
-form.KEK = Key Encryption Key - encrypted by password
-user.UMK = User Master Key - encrypted by KEK
-user.TAK = Team Access Key - encrypted by UMK
+Choose **Apple menu → About This Mac** to check which download you need.
 
+- **Apple silicon** (M-series chip) — `_macos_arm64.dmg`
+- **Intel** — `_macos_x64.dmg`
 
-- name
-- email 
-- password_hash
-- umk
-- tak
-- status
+Open the disk image, drag **Thoughts** into **Applications**, then eject the disk image. Open **Thoughts** from **Applications**.
+
+### Ubuntu or Debian (64-bit x86)
+
+Download the file ending in `_amd64.deb`. Open a terminal in the download folder and run these commands, replacing `0.1.1` with the version you downloaded.
+
+```sh
+sudo apt install ./thoughts_0.1.1_amd64.deb
+thoughts
+```
+
+After installation, you can also open **Thoughts** from the applications menu.
