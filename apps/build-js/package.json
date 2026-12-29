@@ -1,0 +1,56 @@
+{
+  "name": "thoughts",
+  "private": true,
+  "version": "0.0.14",
+  "type": "module",
+  "scripts": {
+    "build": "bun ./build.ts",
+    "build:release": "bun ./build.ts release deb"
+  },
+  "bin": "dist/app/rt.server.js",
+  "pkg": {
+    "targets": [
+      "node24-linux-x64",
+      "node24-win-x64",
+      "node24-macos-x64",
+      "node24-macos-arm64"
+    ],
+    "ignore": ["**/*.js.map", "**/*.ts.map", "**/*.mjs.map", "**/*.cjs.map", "**/*.css.map"],
+    "assets": [
+      "dist/app/node_modules/sqlite3/build/Release/node_sqlite3.node",
+      "dist/app/node_modules/@webviewjs/webview/package.json",
+      "dist/app/node_modules/@webviewjs/webview/index.js",
+      "dist/app/node_modules/@webviewjs/webview/js-bindings.js",
+      "dist/app/node_modules/@webviewjs/webview-*/package.json",
+      "dist/app/node_modules/@webviewjs/webview-*/*.node",
+      "dist/web/**/*",
+      "dist/app/db/migrations/**/*.js",
+      "dist/app/thoughts.version.json"
+    ],
+    "outputPath": "release"
+  },
+  "description": "Thoughts Database Manager",
+  "homepage": "https://github.com/mikemasam/thoughts",
+  "author": {
+    "name": "mikemasam",
+    "url": "https://github.com/mikemasam",
+    "email": "code@masamtechnologies.com"
+  },
+  "dependencies": {
+    "async-mutex": "^0.5.0",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "knex": "^3.2.10",
+    "luxon": "^3.7.2",
+    "mysql2": "^3.22.4",
+    "pg": "^8.23.1",
+    "prompts": "^2.4.2",
+    "sqlite3": "^6.0.1",
+    "yaml": "3.0.0-2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.23.0"
+  }
+}

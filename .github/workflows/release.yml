@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux
+            arch: x64
+          - runner: windows-2025
+            platform: windows
+            arch: x64
+          - runner: macos-15
+            platform: macos
+            arch: arm64
+          - runner: macos-15-intel
+            platform: macos
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Tauri prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libwebkit2gtk-4.1-dev libxdo-dev \
+            libssl-dev librsvg2-dev libayatana-appindicator3-dev
+
+      - name: Set desktop version
+        working-directory: apps/api-rust
+        run: node ../../.github/scripts/rust-version.mjs
+
+      - name: Build the embedded frontend
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build the native desktop application
+        working-directory: apps/api-rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cargo build --release --locked --features desktop
+
+      - name: Prepare Windows installer tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $compiler)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
+          }
+          Split-Path $compiler | Out-File -FilePath $env:GITHUB_PATH -Append
+          $setup = Join-Path $env:RUNNER_TEMP "MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+          $signature = Get-AuthenticodeSignature $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
+            throw "Invalid WebView2 bootstrapper signature"
+          }
+
+      - name: Package and check the desktop application
+        working-directory: apps/api-rust
+        run: bash ../../.github/scripts/package-rust.sh "${{ matrix.platform }}" "${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: thoughts-${{ matrix.platform }}-${{ matrix.arch }}
+          path: apps/api-rust/target/packages/assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: thoughts-*
+          merge-multiple: true
+          path: assets
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          files=(
+            "assets/thoughts_${version}_amd64.deb"
+            "assets/thoughts_${version}_windows_x64_setup.exe"
+            "assets/thoughts_${version}_macos_arm64.dmg"
+            "assets/thoughts_${version}_macos_x64.dmg"
+          )
+          for file in "${files[@]}"; do test -s "$file"; done
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Thoughts $GITHUB_REF_NAME" --generate-notes \
+            --notes "Back up your Thoughts data before upgrading. On first launch, Thoughts attempts to import your existing JS data and removes recognized legacy services on Linux and macOS. Sign in again with your existing password. Windows background service users must run thoughts --install before thoughts --start."
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,53 @@
+[package]
+name = "thoughts-api"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+web = ["dep:rust-embed", "dep:mime_guess"]
+desktop = ["web", "dep:tauri", "dep:tauri-build"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+[dependencies]
+tauri = { version = "2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+async-stream = "0.3"
+rust-embed = { optional = true, version = "8", features = ["compression", "debug-embed"] }
+mime_guess = { version = "2", optional = true }
+argon2 = { version = "0.5", features = ["std"] }
+axum = "0.8"
+csv = "1"
+hex = "0.4"
+hmac = "0.12"
+url = "2"
+tokio-stream = "0.1"
+clap = { version = "4", features = ["derive"] }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false }
+libsqlite3-sys = "0.30.1"
+sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "postgres", "mysql", "tls-rustls-ring-webpki", "json", "chrono", "bigdecimal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["cors"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+service-manager = { version = "0.11", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

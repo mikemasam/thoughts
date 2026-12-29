@@ -1,0 +1,47 @@
+{
+  "name": "thoughts",
+  "private": true,
+  "version": "0.0.14",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch ./rt.server.ts --server --verbose --debug --port 5626",
+    "dev:sqlite": "node --experimental-transform-types --watch ./rt.server.ts --server --port 5626",
+    "dev:desktop": "bun --watch ./rt.server.ts --verbose --debug --port 5626",
+    "server": "npm run dev",
+    "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true, force:true})\" && tsc -p tsconfig.json"
+  },
+  "description": "Thoughts Database Manager",
+  "homepage": "https://github.com/mikemasam/thoughts",
+  "author": {
+    "name": "mikemasam",
+    "url": "https://github.com/mikemasam",
+    "email": "code@masamtechnologies.com"
+  },
+  "dependencies": {
+    "@webviewjs/webview": "^0.6.0",
+    "ai": "^7.0.164",
+    "async-mutex": "^0.5.0",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "knex": "^3.2.10",
+    "luxon": "^3.7.2",
+    "mysql2": "^3.22.4",
+    "pg": "^8.23.1",
+    "prompts": "^2.4.2",
+    "sqlite3": "^6.0.1",
+    "yaml": "3.0.0-2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/luxon": "^3.7.1",
+    "@types/node": "^24.12.4",
+    "@types/pg": "^8.20.0",
+    "@types/prompts": "^2.4.9",
+    "globals": "^17.6.0",
+    "typescript": "~6.0.2"
+  }
+}

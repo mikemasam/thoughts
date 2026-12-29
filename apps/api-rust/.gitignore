@@ -1,0 +1,8 @@
+/target/
+/*.db*
+/config.yaml
+/config.yml
+/sqlite/
+
+# Generated Tauri schemas
+/gen/schemas/

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Thoughts",
+  "identifier": "com.masamtechnologies.thoughts",
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}
