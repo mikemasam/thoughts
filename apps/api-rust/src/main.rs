@@ -17,6 +17,7 @@ mod service;
 mod sessions;
 mod sqlite;
 mod tree;
+mod update;
 #[cfg(feature = "web")]
 mod web;
 
@@ -132,6 +133,7 @@ async fn router(options: SqliteConnectOptions, config: Config) -> Result<Router,
         .layer(axum::Extension(export::Downloads::default()))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/config", get(auth::config))
+        .route("/api/v1/update", get(update::notice))
         .route("/api/v1/auth/signup", post(auth::signup))
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/account", get(auth::account))
@@ -150,6 +152,9 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         return Ok(service::manage(action.as_str())?);
     }
     let args = Args::from_arg_matches(&matches)?;
+    if args.update {
+        return tokio::runtime::Runtime::new()?.block_on(update::run());
+    }
     #[cfg(windows)]
     if args.windows_service {
         return Ok(service::windows::dispatch()?);
@@ -239,7 +244,9 @@ async fn initialize(args: Args) -> Result<Router, Box<dyn std::error::Error + Se
     let options = SqliteConnectOptions::new()
         .filename(&database)
         .create_if_missing(true);
-    let app = router(options, config).await?;
+    let app = router(options, config)
+        .await?
+        .layer(axum::Extension(update::Checks::start()));
     if managed {
         return Ok(service::identify(app, Some(&database))?);
     }

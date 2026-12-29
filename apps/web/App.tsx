@@ -9,6 +9,7 @@ import NotificationFloat, {
 import AuthCheckScreen from "@/pages/auth/auth.check.page";
 import AuthScreen from "@/pages/auth/auth.page";
 import AppLayout from "./components/app.layout";
+import UpdateNotice from "./components/UpdateNotice";
 import SettingsPage from "./pages/settings";
 import ConnectionsPage from "./pages/connections";
 import ConnectionCreatePage from "./pages/connections/create";
@@ -47,6 +48,7 @@ export default function App() {
       </HashRouter>
       <NotificationFloat />
       <NotificationFloatService />
+      <UpdateNotice />
     </AppLayout>
   );
 }

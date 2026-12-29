@@ -8,6 +8,9 @@ use std::{fs, path::PathBuf};
     .args(["install", "start", "stop", "restart", "status", "logs", "uninstall"])
     .conflicts_with_all(["server", "database", "config", "port", "allow_registration", "import_js", "no_import"])))]
 pub struct Args {
+    /// Download, verify and launch the latest stable Thoughts installer from GitHub.
+    #[arg(long, exclusive = true)]
+    pub update: bool,
     /// Run the HTTP server in the foreground without a desktop window.
     #[arg(long, alias = "serve")]
     pub server: bool,
