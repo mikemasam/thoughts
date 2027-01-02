@@ -138,7 +138,7 @@ impl Table {
     async fn mysql(db: &mut MySqlConnection, target: &Target) -> Result<Self, String> {
         // Require a transactional engine so a failed batch never leaves partial changes.
         let rows = sqlx::query(
-            "SELECT c.TABLE_SCHEMA,c.TABLE_NAME,c.COLUMN_NAME,c.COLUMN_KEY,c.EXTRA
+            "SELECT c.TABLE_SCHEMA,c.TABLE_NAME,c.COLUMN_NAME,c.COLUMN_KEY,c.EXTRA,c.DATA_TYPE
              FROM information_schema.COLUMNS c
              JOIN information_schema.TABLES t USING (TABLE_SCHEMA,TABLE_NAME)
              WHERE c.TABLE_SCHEMA=DATABASE() AND BINARY c.TABLE_NAME=BINARY ?
@@ -154,6 +154,7 @@ impl Table {
                 row.try_get_unchecked::<String, _>(2)?,
                 row.try_get_unchecked::<String, _>(3)?,
                 row.try_get_unchecked::<String, _>(4)?,
+                row.try_get_unchecked::<String, _>(5)?,
             ))
         })
         .fetch_all(db)
@@ -167,14 +168,33 @@ impl Table {
         }
         let columns = rows
             .iter()
-            .map(|(_, _, column, key, extra)| Column {
+            .map(|(_, _, column, key, extra, datatype)| Column {
                 name: column.clone(),
                 primary: key == "PRI",
                 generated: extra.contains(" GENERATED"),
-                cast: String::new(),
+                cast: datatype.to_ascii_lowercase(),
             })
             .collect();
         Self::new(Engine::Mysql, schema.clone(), name.clone(), columns)
+    }
+
+    // Grid writes use bound parameters and binary results. Ask the server to
+    // render these columns just as it does for text-mode queries.
+    fn result_columns(&self) -> String {
+        self.columns
+            .iter()
+            .map(|column| {
+                let name = self.engine.quote(&column.name);
+                if !network::needs_text(&column.cast) {
+                    return name;
+                }
+                match self.engine {
+                    Engine::Postgres => format!("{name}::text AS {name}"),
+                    Engine::Mysql => format!("CAST({name} AS CHAR) AS {name}"),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     fn statement(&self, line: &Line) -> Result<Statement, String> {
@@ -248,7 +268,8 @@ impl Table {
             ));
         }
         if self.engine == Engine::Postgres {
-            sql.push_str(" RETURNING *");
+            sql.push_str(" RETURNING ");
+            sql.push_str(&self.result_columns());
         }
         Ok(Statement {
             sql,
@@ -324,7 +345,11 @@ const ROW_ERROR: &str = "Expected one changed row. Refresh and try again.";
 
 async fn mysql_row(db: &mut MySqlConnection, table: &Table, key: &str) -> Result<Value, String> {
     let pk = table.engine.quote(&table.columns[table.primary].name);
-    let sql = format!("SELECT * FROM {} WHERE {pk}=? FOR UPDATE", table.selector());
+    let sql = format!(
+        "SELECT {} FROM {} WHERE {pk}=? FOR UPDATE",
+        table.result_columns(),
+        table.selector()
+    );
     let row = sqlx::query(&sql)
         .bind(key)
         .fetch_optional(db)

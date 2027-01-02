@@ -140,8 +140,10 @@ function CellEditDialogInput({
     resultState.closeEditMode();
     editDialog.close();
   };
-  const save = (next: string | null) => {
-    if (next !== _val && (next === null || _val == null || next !== String(_val))) {
+  const save = () => {
+    const next = value === "" ? null : value;
+    const previous = _val == null ? _val : String(_val);
+    if (next !== previous) {
       resultState.onRowChange(rowIndex, col.name, next);
     }
     onClose();
@@ -165,8 +167,7 @@ function CellEditDialogInput({
           ))}
         </span>
         <span className="flex flex-row gap-5 justify-end">
-          <Button variant="tab" onClick={() => save(null)} label="Set NULL" />
-          <Button variant="icon" onClick={() => save(value)} icon="save" title="Save cell" />
+          <Button variant="icon" onClick={save} icon="save" title="Save cell" />
           <Button variant="icon" onClick={onClose} icon="close" title="Cancel" />
         </span>
       </span>

@@ -8,11 +8,8 @@ use sqlx::{
     Column, ConnectOptions, Connection, Either, Executor, MySqlConnection, PgConnection, Row,
     Statement, TypeInfo, ValueRef,
     mysql::{MySqlConnectOptions, MySqlDatabaseError, MySqlRow},
-    postgres::{PgConnectOptions, PgRow, PgValueFormat},
-    types::{
-        BigDecimal,
-        chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc},
-    },
+    postgres::{PgConnectOptions, PgDatabaseError, PgErrorPosition, PgRow, PgValueFormat},
+    types::BigDecimal,
 };
 use std::{
     io,
@@ -99,47 +96,57 @@ pub async fn open(profile: &Profile, dbname: &str) -> Result<Database, String> {
     }
 }
 
-// Avoid exposing usernames, host details or query parameters in driver errors.
+// Connection setup is sanitized in postgres() and mysql(). Only expose
+// server diagnostics for SQL errors, never the driver's connection details.
 pub(crate) fn failure(error: sqlx::Error) -> String {
-    if matches!(
-        error,
-        sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_)
-    ) {
-        return DISCONNECTED.into();
-    }
-    if let Some(err) = error
-        .as_database_error()
-        .and_then(|e| e.try_downcast_ref::<MySqlDatabaseError>())
-        && matches!(err.number(), 1053 | 2006 | 2013 | 4031)
+    let err = match error {
+        sqlx::Error::Database(err) => err,
+        sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) => {
+            return DISCONNECTED.into();
+        }
+        _ => return "Database query failed".into(),
+    };
+    let mysql = err.try_downcast_ref::<MySqlDatabaseError>();
+    let code = err.code();
+    if mysql.is_some_and(|e| matches!(e.number(), 1053 | 2006 | 2013 | 4031))
+        || code.as_deref().is_some_and(|state| {
+            state.starts_with("08")
+                || matches!(state, "57P01" | "57P02" | "57P03" | "57P05" | "25P03")
+        })
     {
         return DISCONNECTED.into();
     }
-    let code = error.as_database_error().and_then(|e| e.code());
-    let hint = match code.as_deref() {
-        Some(state)
-            if state.starts_with("08")
-                || matches!(state, "57P01" | "57P02" | "57P03" | "57P05" | "25P03") =>
-        {
-            return DISCONNECTED.into();
-        }
-        Some("25P02") => "Transaction aborted. Issue ROLLBACK to continue",
-        Some("42601" | "42000") => "Check the SQL syntax and permissions",
-        Some("42P01" | "42S02") => "Table not found",
-        Some("42703" | "42S22") => "Column not found",
-        Some("42501") => "Insufficient database permissions",
-        Some("25006" | "25000") => "This connection is read-only",
-        Some("57014") => "Query cancelled or timed out",
-        Some("23505" | "23000") => "Database constraint violation",
-        Some("23503") => "Foreign key constraint violation",
-        Some("23502") => "Required column missing",
-        _ => "Database query failed",
-    };
-    match code {
-        Some(code) if code.len() == 5 && code.bytes().all(|c| c.is_ascii_alphanumeric()) => {
-            format!("{hint} ({code})")
-        }
-        _ => hint.into(),
+    if code.as_deref().is_some_and(|state| state.starts_with("28"))
+        || mysql.is_some_and(|e| matches!(e.number(), 1045 | 1698))
+    {
+        return "Database authentication failed".into();
     }
+
+    let mut lines = vec![err.message().to_owned()];
+    if let Some(pg) = err.try_downcast_ref::<PgDatabaseError>() {
+        if let Some(detail) = pg.detail() {
+            lines.push(format!("Detail: {detail}"));
+        }
+        if let Some(hint) = pg.hint() {
+            lines.push(format!("Hint: {hint}"));
+        } else if pg.code() == "25P02" {
+            lines.push("Hint: Issue ROLLBACK to continue.".into());
+        }
+        match pg.position() {
+            Some(PgErrorPosition::Original(pos)) => lines.push(format!("Position: {pos}")),
+            Some(PgErrorPosition::Internal { position, .. }) => {
+                lines.push(format!("Internal query position: {position}"));
+            }
+            None => {}
+        }
+    }
+    if let Some(mysql) = mysql {
+        lines.push(format!("MySQL error: {}", mysql.number()));
+    }
+    if let Some(code) = code {
+        lines.push(format!("SQLSTATE: {code}"));
+    }
+    lines.join("\n")
 }
 
 async fn timed<T>(future: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, String> {
@@ -288,11 +295,6 @@ fn pg_cell(row: &PgRow, i: usize) -> Result<Value, sqlx::Error> {
         "FLOAT4" => Value::from(row.try_get::<f32, _>(i)?),
         "FLOAT8" => Value::from(row.try_get::<f64, _>(i)?),
         "NUMERIC" => Value::String(row.try_get::<BigDecimal, _>(i)?.to_string()),
-        "JSON" | "JSONB" => row.try_get(i)?,
-        "DATE" => Value::String(row.try_get::<NaiveDate, _>(i)?.to_string()),
-        "TIME" => Value::String(row.try_get::<NaiveTime, _>(i)?.to_string()),
-        "TIMESTAMP" => Value::String(row.try_get::<NaiveDateTime, _>(i)?.to_string()),
-        "TIMESTAMPTZ" => Value::String(row.try_get::<DateTime<Utc>, _>(i)?.to_rfc3339()),
         "TEXT[]" | "VARCHAR[]" => json!(row.try_get::<Vec<Option<String>>, _>(i)?),
         "INT4[]" => json!(row.try_get::<Vec<Option<i32>>, _>(i)?),
         "INT8[]" => Value::Array(
@@ -341,18 +343,9 @@ fn mysql_cell(row: &MySqlRow, i: usize) -> Result<Value, sqlx::Error> {
             }
         }
         "BOOLEAN" => Value::from(row.try_get_unchecked::<bool, _>(i)?),
-        "YEAR" => Value::from(row.try_get_unchecked::<u16, _>(i)?),
         "FLOAT" => Value::from(row.try_get::<f32, _>(i)?),
         "DOUBLE" => Value::from(row.try_get::<f64, _>(i)?),
         "DECIMAL" => Value::String(row.try_get::<BigDecimal, _>(i)?.to_string()),
-        "JSON" => row.try_get(i)?,
-        "DATE" => Value::String(row.try_get::<NaiveDate, _>(i)?.to_string()),
-        "TIME" => Value::String(
-            row.try_get::<sqlx::mysql::types::MySqlTime, _>(i)?
-                .to_string(),
-        ),
-        "TIMESTAMP" => Value::String(row.try_get::<DateTime<Utc>, _>(i)?.to_rfc3339()),
-        "DATETIME" => Value::String(row.try_get::<NaiveDateTime, _>(i)?.to_string()),
         ty if ty.ends_with("BLOB")
             || ty.ends_with("BINARY")
             || matches!(ty, "BIT" | "GEOMETRY") =>
@@ -448,7 +441,7 @@ async fn control(db: &mut Database, command: &'static str) -> Result<(), String>
 }
 
 // Some server versions reject transaction control in prepared statements.
-// Only send fixed commands through the text protocol, never user-provided SQL.
+// Only fixed transaction commands can bypass single-statement preparation here.
 fn transaction_command(sql: &str) -> Option<&'static str> {
     let command = sql.trim().trim_end_matches(';').trim_end();
     if command.len() > 40 {
@@ -546,14 +539,41 @@ impl Event {
     }
 }
 
+// Prepare single statements first so the server still rejects multiple statements.
+// Request text on the wire to preserve JSON literals and the session's date formatting.
+pub(crate) fn needs_text(ty: &str) -> bool {
+    matches!(
+        ty,
+        "json"
+            | "jsonb"
+            | "date"
+            | "time"
+            | "timetz"
+            | "timestamp"
+            | "timestamptz"
+            | "datetime"
+            | "year"
+            | "time with time zone"
+            | "time without time zone"
+            | "timestamp with time zone"
+            | "timestamp without time zone"
+    )
+}
+
+fn text_results(columns: &[Value]) -> bool {
+    columns
+        .iter()
+        .any(|column| column["typename"].as_str().is_some_and(needs_text))
+}
+
 fn events<'a>(
     db: &'a mut Database,
     sql: &'a str,
-    batch: bool,
+    text: bool,
 ) -> BoxStream<'a, Result<Event, String>> {
     match db {
         Database::Postgres(conn) => {
-            let stream = if batch {
+            let stream = if text {
                 conn.fetch_many(sqlx::raw_sql(sql))
             } else {
                 conn.fetch_many(sqlx::query(sql))
@@ -567,7 +587,7 @@ fn events<'a>(
                 .boxed()
         }
         Database::Mysql(conn) => {
-            let stream = if batch {
+            let stream = if text {
                 conn.fetch_many(sqlx::raw_sql(sql))
             } else {
                 conn.fetch_many(sqlx::query(sql))
@@ -650,7 +670,7 @@ async fn run_statement(
             "schema_name": null, "table": null, "primary": []
         })
     });
-    let mut stream = events(db, sql, batch);
+    let mut stream = events(db, sql, batch || text_results(&columns));
     let mut has_rows = false;
     let mut result_sets = 0;
     let mut rows = Vec::new();
@@ -666,7 +686,7 @@ async fn run_statement(
         .map_err(|_| TIMED_OUT)?
         .map_err(|e| {
             if batch && !is_connection_error(&e) {
-                format!("{e}. Earlier statements may have committed. Check before retrying.")
+                format!("{e}\nEarlier statements may have committed. Check before retrying.")
             } else {
                 e
             }
@@ -774,7 +794,7 @@ pub async fn export(profile: &Profile, dbname: &str, sql: &str) -> Result<Body, 
     // The body drives the database cursor. Dropping the HTTP response drops the
     // connection too, so there is no background producer buffering the result.
     let output = async_stream::try_stream! {
-        let mut stream = events(&mut db, &sql, false);
+        let mut stream = events(&mut db, &sql, text_results(&columns));
         while let Some(event) = timeout(TIMEOUT, stream.try_next()).await
             .map_err(io::Error::other)?.map_err(io::Error::other)? {
             if !matches!(event, Event::Done(_)) {
