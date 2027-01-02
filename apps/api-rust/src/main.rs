@@ -1,3 +1,4 @@
+mod activity;
 mod ai;
 mod auth;
 mod chats;
@@ -118,6 +119,7 @@ async fn router(options: SqliteConnectOptions, config: Config) -> Result<Router,
         .merge(chats::routes())
         .route("/generate/chat", post(ai::chat))
         .route("/tree", post(tree::tree))
+        .route("/connections/{id}/activity", get(activity::show))
         .route("/connect", post(query::connect))
         .route("/query", post(query::query))
         .route("/query/history", get(history::list))

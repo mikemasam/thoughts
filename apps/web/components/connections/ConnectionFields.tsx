@@ -1,5 +1,5 @@
 import { Input } from "@/components/form";
-import Dropdown from "@/components/form/Dropdown";
+
 import { useAuthState } from "@/state/auth.ctx";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -31,97 +31,71 @@ const engines = [
   { value: "sqlite", label: "SQLite" },
 ];
 
-export default function ConnectionFields({
-  databasePlaceholder,
-  originalType,
-}: { databasePlaceholder?: string; originalType?: string }) {
+export default function ConnectionFields({ originalType }: { originalType?: string }) {
   const dbtype = useWatch({ name: "dbtype" });
   const { register } = useFormContext();
-  const isMysql = dbtype === "mysql";
-  const config = useAuthState((s) => s.config);
-  const options = engines.filter(({ value }) => {
-    const sqlite = value === "sqlite";
-    if (originalType && (originalType === "sqlite") !== sqlite) return false;
-    return config.databases.includes(value) && (!sqlite || config.sqlite);
-  });
+  const config = useAuthState(s => s.config);
+  const sqlite = dbtype === "sqlite";
+  const options = engines.filter(({ value }) =>
+    (!originalType || (originalType === "sqlite") === (value === "sqlite")) &&
+    config.databases.includes(value) && (value !== "sqlite" || config.sqlite)
+  );
 
   return (
-    <>
-      <section className="space-y-4 rounded-xl p-4 sm:p-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="min-w-0 space-y-1.5">
-            <Input name="name" label="Name" autoFocus hint="A name you’ll recognize in your connection list, such as Local development." />
-          </div>
-          <div className="min-w-0 space-y-1.5">
-            <Dropdown
-              name="dbtype"
-              label="Database Type"
-              hint="Choose the database engine for this connection."
-              options={options}
-            />
-          </div>
+    <div className="connection-fields grid items-start gap-5 @4xl:grid-cols-[1.3fr_1fr]">
+      <section className="space-y-5 rounded-xl border border-border p-5 sm:p-6">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <span aria-hidden className="material-symbols-outlined text-accent">database</span>
+          Connection details
+        </h2>
+        <div className="grid gap-4 @lg:grid-cols-2">
+          <Input name="name" label="Connection name" autoFocus placeholder="Local development" />
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-text-secondary">
+            Database type
+            <select {...register("dbtype")} className="h-11 rounded-lg border border-border bg-surface-raised px-3 font-normal text-text focus:outline-accent">
+              {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
         </div>
-
-        {dbtype === "sqlite" ? (
-          <Input
-            name="sqlitePath"
-            label="SQLite file path"
-            placeholder="/data/reports/sales.db"
-            hint="Enter the full path to an existing SQLite file on the machine running the server."
-          />
+        {sqlite ? (
+          <Input name="sqlitePath" label="SQLite file path" placeholder="/data/reports/sales.db"
+            hint="Enter the full path to an existing SQLite file on the server." />
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]">
-              <div className="min-w-0 space-y-1.5">
-                <Input name="hostname" label="Host" className="flex-1" hint="The server’s hostname or IP address. Use localhost for a database on the machine running the app server." />
-              </div>
-              <div className="min-w-0 space-y-1.5">
-                <Input name="port" label="Port ~ 0 for default" hint="Use 0 for the engine’s default, 5432 for PostgreSQL or 3306 for MySQL." />
-              </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-4">
+              <Input name="hostname" label="Host" placeholder="localhost" />
+              <Input name="port" label="Port" inputMode="numeric" placeholder={dbtype === "mysql" ? "3306" : "5432"} />
             </div>
-            <Input
-              name="dbname"
-              label="Database"
-              placeholder={isMysql ? undefined : databasePlaceholder}
-              hint={isMysql
-                ? "Enter the name of the MySQL database you want to connect to."
-                : "Use postgres, the default system database for PostgreSQL."}
-            />
+            <Input name="dbname" label="Database" placeholder={dbtype === "postgres" ? "postgres" : "Database name"}
+              hint={dbtype === "postgres" ? "Use postgres to connect to the default database." : undefined} />
           </>
         )}
       </section>
-
-      {dbtype !== "sqlite" && (
-        <section className="space-y-4 rounded-xl border border-border bg-surface p-4 sm:p-5">
-          <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="material-symbols-outlined rounded-lg bg-accent/10 p-2 !text-lg text-accent">key</span>
-            <h3 className="text-sm font-semibold text-text">Credentials</h3>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0 space-y-1.5">
-              <Input name="username" label="User" className="flex-1" hint="The database account with access to the selected database." />
-            </div>
-            <div className="min-w-0 space-y-1.5">
-              <Input
-                name="password"
-                label="Password"
-                type="password"
-                autoComplete="new-password"
-                className="flex-1"
-                hint={originalType
-                  ? "Leave blank to reuse the password for the same server and user."
-                  : "Thoughts stores this password in the local database as plain text."}
-              />
-              {originalType && (
-                <label className="flex items-center gap-2 text-xs text-text-muted">
-                  <input type="checkbox" {...register("clear_password")} />
-                  Clear saved password
-                </label>
-              )}
-            </div>
-          </div>
+      {sqlite ? (
+        <aside className="rounded-xl bg-surface-raised p-6">
+          <h2 className="font-semibold">Opening a file</h2>
+          <p className="mt-2 text-sm leading-6 text-text-muted">The server opens the database in place. Edits affect the original file. SQLite requires no username or password.</p>
+        </aside>
+      ) : (
+        <section className="space-y-5 rounded-xl border border-border p-5 sm:p-6">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <span aria-hidden className="material-symbols-outlined text-accent">key</span>
+            Credentials
+          </h2>
+          <Input name="username" label="Database user" autoComplete="off" />
+          <Input name="password" label="Password" type="password" autoComplete="new-password"
+            hint={originalType ? "Leave blank to reuse the password for the same server and user." : undefined} />
+          {originalType && (
+            <label className="flex items-center gap-2 text-sm text-text-muted">
+              <input type="checkbox" {...register("clear_password")} /> Clear saved password
+            </label>
+          )}
+          <p className="flex gap-2 rounded-lg bg-surface-raised p-3 text-xs leading-5 text-text-muted">
+            <span aria-hidden className="material-symbols-outlined !text-lg">info</span>
+            Thoughts stores this password in plain text in its local database.
+          </p>
         </section>
       )}
-    </>
+    </div>
   );
 }

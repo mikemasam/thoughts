@@ -16,14 +16,13 @@ export default function AppLayout({ children }: any) {
   }, []);
 
   useEffect(() => {
-    auth.loadConfig();
-    if (auth.status == "unset") {
-      auth.load();
-    }
-  }, [useAuthState, auth.status]);
+    void auth.loadConfig();
+    void auth.load();
+  }, [auth.loadConfig, auth.load]);
   return (
     <div className="h-screen bg-surface">
-      {auth.status != "unset" && <>{children}</>}
+      {auth.configReady && auth.status !== "unset" && children}
+      {auth.configFailed && <div className="grid h-full place-content-center gap-4 text-text">Could not load workspace settings.<button className="text-accent cursor-pointer" onClick={auth.loadConfig}>Retry</button></div>}
     </div>
   );
 }

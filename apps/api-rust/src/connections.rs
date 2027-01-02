@@ -45,6 +45,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/connections", get(list).post(create))
         .route("/connections/test", post(test))
+        .route("/connections/sample", post(sample))
         .route("/connections/{id}", get(detail).put(update).delete(archive))
         .route(
             "/connections/{id}/read-only",
@@ -348,6 +349,66 @@ async fn test(
         return Ok(ok(json!({"connected":false,"message":message}), "Ok"));
     }
     Ok(ok(json!({"connected":true,"message":"Connected"}), "Ok"))
+}
+
+// Keep the editable sample separate from the account database. Never reseed
+// an existing file, even if its connection was removed from the workspace.
+async fn sample(State(app): State<App>, Extension(user): Extension<i64>) -> Result<Reply, Reply> {
+    let path = app
+        .db
+        .connect_options()
+        .get_filename()
+        .with_file_name(format!("thoughts-coffee-{user}.sqlite"));
+    let failed = || error(500, "Could not create the sample database");
+    match std::fs::File::create_new(&path) {
+        Ok(_) => {
+            let result = async {
+                let mut db = sqlite::open(&path, false).await?;
+                sqlx::Executor::execute(&mut db, include_str!("sample.sql"))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>(())
+            }
+            .await;
+            if result.is_err() {
+                let _ = std::fs::remove_file(&path);
+                return Err(failed());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(failed()),
+    }
+    let path = path.canonicalize().map_err(|_| failed())?;
+    let dbname = path.to_str().ok_or_else(failed)?;
+    let tables = sqlite::tables(&path).await.map_err(|_| failed())?;
+    if !tables.iter().any(|(name, _)| name == "orders") {
+        return Err(error(
+            409,
+            "The existing sample has no orders table. Open it as a SQLite file.",
+        ));
+    }
+    let mut tx = app
+        .db
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(db_error)?;
+    let id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM server_connections WHERE user_id=? AND dbname=? AND dbtype='sqlite' AND status='ACTIVE'"
+    ).bind(user).bind(dbname).fetch_optional(&mut *tx).await.map_err(db_error)?;
+    let id = match id {
+        Some(id) => id,
+        None => sqlx::query_scalar::<_, i64>(
+            "INSERT INTO server_connections(user_id,name,dbname,dbtype,access_control)
+             VALUES (?, 'Coffee shop', ?, 'sqlite', 0) RETURNING id",
+        )
+        .bind(user)
+        .bind(dbname)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?,
+    };
+    tx.commit().await.map_err(db_error)?;
+    Ok(ok(json!({"id": id, "dbname": dbname}), "Sample ready"))
 }
 
 async fn create(

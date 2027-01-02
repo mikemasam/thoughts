@@ -3,7 +3,11 @@ import type { QueryTabData, ResultState } from "../lib/types";
 import { QueryApi } from "./QueryApi";
 import { SessionApi, type NewTabProps } from "./sessions.api";
 import { DateTime } from "luxon";
-import { useNotification } from "../components/notification/notification.ctx";
+import { useAuthState } from "./auth.ctx";
+
+function activeTabKey() {
+  return "thoughts.activeTab." + useAuthState.getState().user?.id;
+}
 
 type ClbTabUpdate = (tab: QueryTabData) => Partial<QueryTabData>;
 type QueryManagerState = {
@@ -19,12 +23,12 @@ type QueryManagerState = {
   busy: (tabId: string, status: boolean) => void;
   updateResult: (tabId: string, result: Partial<ResultState>) => void;
   clearResult: (tabId: string) => void;
-  addTab: (sessionId: any) => void;
+  addTab: (sessionId: any) => Promise<void>;
   changedTab: (sessionId: any) => void;
   switchTab: Function;
   closeTab: Function;
   loadSessions: Function;
-  initSession: (opts: NewTabProps) => Promise<void>;
+  initSession: (opts: NewTabProps) => Promise<string | undefined>;
   tabConnect: (tab_id: string, renew?: boolean) => Promise<boolean>;
   connectionEdited: (profile: ServerConnection) => void;
   changeRegistry: Record<string, number>;
@@ -137,11 +141,9 @@ export const useQueryManagerState = create<QueryManagerState>((set, get) => {
           tabs: [..._tabs],
         };
       });
-      get().switchTab(tab.id);
       get().changed("tabs");
     },
     addTab: async (sessionId: any) => {
-      console.log("should add this", sessionId);
       if (!sessionId) return;
       const tab = await SessionApi.get_session_tab(sessionId);
       if (!tab) return;
@@ -156,10 +158,10 @@ export const useQueryManagerState = create<QueryManagerState>((set, get) => {
           tabs: current_index != -1 ? [..._tabs] : [..._tabs, tab],
         };
       });
-      get().switchTab(tab.id);
       get().changed("tabs");
     },
     switchTab: (id: string) => {
+      localStorage.setItem(activeTabKey(), String(id));
       set(() => ({ activeTabId: id }));
       setTimeout(() => {
         document?.querySelector(`[data-tab-id="${id}"]`)?.scrollIntoView({
@@ -170,48 +172,48 @@ export const useQueryManagerState = create<QueryManagerState>((set, get) => {
     },
 
     closeTab: async (id: string) => {
-      const { tabs, activeTabId } = get();
+      const tab = get().getTab(id);
+      if (!tab) return;
       const ok = await SessionApi.update_session_tab({
         session_id: id,
         status: "ARCHIVE",
+        sql: tab.sql,
       });
       if (!ok) {
         return;
       }
+      const { tabs, activeTabId } = get();
       const remaining = tabs.filter((t) => t.id !== id);
       if (remaining.length === 0) {
+        localStorage.removeItem(activeTabKey());
+        set({ tabs: [], activeTabId: "" });
         return;
       }
       if (activeTabId === id) {
         const idx = tabs.findIndex((t) => t.id === id);
         const fallbackTabId = idx > 0 ? tabs[idx - 1].id : remaining[0].id;
-        set({
-          tabs: remaining,
-          activeTabId: fallbackTabId,
-        });
+        set({ tabs: remaining });
+        get().switchTab(fallbackTabId);
         return;
       }
       set({ tabs: remaining });
     },
     loadSessions: async () => {
       const _tabs = await SessionApi.get_active_session_tabs();
-      if (_tabs.length > 0) {
-        useNotification
-          .getState()
-          .success(`Found ${_tabs.length} active sessions`);
-      }
-      const nextActiveId = _tabs[0]?.id;
+      const previous = localStorage.getItem(activeTabKey());
+      const nextActiveId = _tabs.find(tab => String(tab.id) === previous)?.id ?? _tabs[0]?.id;
       set((state) => ({
         ...state,
         tabs: _tabs,
       }));
       get().changed("connections");
-      get().switchTab(nextActiveId);
+      if (nextActiveId) get().switchTab(nextActiveId);
     },
     initSession: async (opts: any) => {
       const session_tab = await SessionApi.create_session_tab(opts);
       if (!session_tab) return;
-      get().addTab(session_tab.id);
+      await get().addTab(session_tab.id);
+      return session_tab.id;
     },
     connectionEdited: (profile) => {
       // Keep each editor's SQL, save markers and selected network database.

@@ -8,6 +8,7 @@ const defaultConfig = {
   databases: ["postgres", "mysql"],
   auth: {
     login: true,
+    first_run: false,
     create_account: false,
     registration_message: "",
   },
@@ -16,11 +17,14 @@ type AuthState = {
   password: string | null;
   team_id: number | null;
   user: {
+    id: number;
     name: string;
     email: string;
     team: any | null;
   } | null;
   status: "unset" | "valid" | "invalid";
+  configReady: boolean;
+  configFailed: boolean;
   config: typeof defaultConfig;
   load: () => Promise<void>;
   loadConfig: () => Promise<void>;
@@ -28,6 +32,8 @@ type AuthState = {
 export const useAuthState = create<AuthState>((set, get) => {
   return {
     config: defaultConfig,
+    configReady: false,
+    configFailed: false,
     status: "unset",
     password: null,
     team_id: null,
@@ -49,12 +55,15 @@ export const useAuthState = create<AuthState>((set, get) => {
     loadConfig: async () => {
       const res = await AuthApi.getConfig();
       if (!res.success) {
+        if (!get().configReady) set({ configFailed: true });
         const base_url = api.defaults.baseURL;
         useNotification.getState().error(`Failed to load configurations from ${base_url}`);
         return;
       }
       set((s) => ({
         ...s,
+        configReady: true,
+        configFailed: false,
         config: {
           ...Util.deepMerge(defaultConfig, res.data),
           databases: res.data.databases ?? defaultConfig.databases,

@@ -166,3 +166,13 @@ input[type="number"] {
 .animate-bottom-loader {
   animation: bottom-loader 1s linear infinite;
 }
+
+.connection-fields label > span:first-child {
+  @apply font-sans text-sm font-medium normal-case tracking-normal text-text-secondary;
+}
+.connection-fields label > div {
+  @apply h-11 rounded-lg border border-border;
+}
+.connection-fields label > div:focus-within {
+  @apply border-accent shadow-none ring-3 ring-accent/15;
+}

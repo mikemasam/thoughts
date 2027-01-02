@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { useQueryManagerState } from "../../state/ctx";
@@ -97,7 +98,7 @@ function RenderBlock({ depth, item }: any) {
       ...s,
       node: res.data,
       loading: false,
-      error: !res.success ? res.message : "No results",
+      error: !res.success ? res.message : depth === 0 ? "Saved connections appear here" : "No results",
     }));
     is_running.current = false;
   };
@@ -135,6 +136,7 @@ function RenderBlock({ depth, item }: any) {
 }
 
 function RenderItem({ item, depth }: any) {
+  const navigate = useNavigate();
   const appState = useQueryManagerState();
   const [state, setState] = useState<any>({
     expand: false,
@@ -173,12 +175,24 @@ function RenderItem({ item, depth }: any) {
         >
           {item.label}
         </span>
+        {(item.type === "server" || item.type === "database") && (
+          <button type="button" title="Database activity" aria-label={`Database activity for ${item.label}`}
+            className="material-symbols-outlined !text-base rounded text-text-muted hover:text-accent opacity-0 group-hover:opacity-100 focus:opacity-100"
+            onClick={event => {
+              event.stopPropagation();
+              const params = new URLSearchParams({id: String(item.params.server_connection_id)});
+              if (item.params.dbname) params.set("db", item.params.dbname);
+              navigate("/app/activity?" + params);
+            }}>monitoring</button>
+        )}
         {item.opts?.new_tab && (
           <span
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              appState.initSession(item.opts.new_tab);
+              appState.initSession(item.opts.new_tab).then(id => {
+                if (id) navigate(`/app/query/${id}`);
+              });
             }}
             className="hidden h-5 w-5 shrink-0 items-center justify-center rounded-md border border-black/[0.06] bg-white text-gray-400 shadow-sm hover:border-[#5E6AD2]/40 hover:text-[#5E6AD2] group-hover:flex dark:border-white/10 dark:bg-white/10 dark:text-gray-300"
           >

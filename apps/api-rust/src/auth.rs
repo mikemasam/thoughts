@@ -107,7 +107,11 @@ async fn registration_closed(app: &App) -> Result<bool> {
 
 pub async fn config(State(app): State<App>) -> Result<Reply> {
     let mut auth = json!(app.config.auth);
-    if app.config.auth.create_account && registration_closed(&app).await? {
+    let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&app.db)
+        .await?;
+    auth["first_run"] = json!(users == 0 && app.config.auth.create_account);
+    if app.config.auth.create_account && users >= app.registration_limit {
         auth["registration_message"] = json!(REGISTRATION_CLOSED);
     }
     Ok(ok(

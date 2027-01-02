@@ -1,6 +1,7 @@
 import "material-symbols/outlined.css";
 import { useNotification } from "./components/notification/notification.ctx";
-import { HashRouter, Link, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { HashRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import { useQueryManagerState } from "./state/ctx";
 import { useAuthState } from "./state/auth.ctx";
 import QueryScreen from "./pages/query/query.screen";
 import NotificationFloat, {
@@ -15,10 +16,13 @@ import ConnectionsPage from "./pages/connections";
 import ConnectionCreatePage from "./pages/connections/create";
 import ConnectionEditPage from "./pages/connections/edit";
 import PageLayout from "./components/PageLayout";
+import ActivityPage from "./pages/activity";
 import SessionsPage from "./pages/sessions";
 
 export default function App() {
   const _ = useNotification();
+  const firstRun = useAuthState((state) => state.config.auth.first_run);
+  const hasTabs = useQueryManagerState(state => state.tabs.length > 0);
   const signedIn = useAuthState((state) => state.status === "valid");
   return (
     <AppLayout>
@@ -32,8 +36,10 @@ export default function App() {
 
           <Route
             path="/app"
-            element={signedIn ? <RouteLayout /> : <Navigate to="/login" replace />}
+            element={signedIn ? <QueryScreen /> : <Navigate to="/login" replace />}
           >
+            <Route path="query/:tabId" element={null} />
+            <Route path="activity" element={<ActivityPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="connections" element={<ConnectionsPage />} />
             <Route
@@ -48,19 +54,11 @@ export default function App() {
       </HashRouter>
       <NotificationFloat />
       <NotificationFloatService />
-      <UpdateNotice />
+      {(!firstRun || hasTabs) && <UpdateNotice />}
     </AppLayout>
   );
 }
 
-function RouteLayout() {
-  return (
-    <>
-      <QueryScreen />
-      <Outlet />
-    </>
-  );
-}
 function NotFound() {
   return (
     <PageLayout title="Not Found">

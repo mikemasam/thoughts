@@ -3,6 +3,7 @@ import type { QueryTabData, ResultState } from "../lib/types";
 import { api } from "../api";
 import { Util } from "@/lib/util";
 export type NewTabProps = {
+  label?: string;
   server_connection_id: number;
   dbname: string;
   sql: string;
@@ -18,7 +19,7 @@ export class SessionApi {
   public static async create_session_tab(
     opts: NewTabProps,
   ): Promise<QueryTabData | null> {
-    const label = `${opts.dbname} ${DateTime.now().toFormat("LLL dd HH:mm")}`;
+    const label = opts.label ?? `${opts.dbname} ${DateTime.now().toFormat("LLL dd HH:mm")}`;
     const res: any = await api.post("/tools/sessions", {
       label,
       server_connection_id: opts.server_connection_id,
